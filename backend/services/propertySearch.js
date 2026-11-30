@@ -1,14 +1,14 @@
+
 const pool = require("../db");
 
 /**
- * Shared property search service.
+ * Shared search service for traditional and natural language search.
  *
- * Used by:
- * 1. GET /api/properties
- * 2. POST /api/search/natural
+ * Centralizing SQL construction ensures both endpoints use
+ * consistent filtering, pagination, and parameterized queries.
  *
- * Regular search uses exact bed/bath matching.
- * Natural language search can use minimum matching.
+ * Traditional search uses exact bedroom and bathroom matching,
+ * while natural language search supports minimum matching.
  */
 async function searchProperties(filters = {}) {
   const {
@@ -25,10 +25,14 @@ async function searchProperties(filters = {}) {
     matchMinimumBedsAndBaths = false,
   } = filters;
 
+  // Keep SQL conditions and parameter values in matching order.
+  // User-provided values remain separate from SQL syntax to
+  // prevent SQL injection and parameter-ordering bugs.
   const conditions = [];
   const values = [];
 
-  // City: case-insensitive and whitespace-insensitive.
+  // Normalize both sides because legacy MLS city names may
+  // contain inconsistent capitalization or extra whitespace.
   if (city !== undefined && city !== null) {
     conditions.push(
       "LOWER(TRIM(L_City)) = LOWER(TRIM(?))"
@@ -36,13 +40,14 @@ async function searchProperties(filters = {}) {
     values.push(city.trim());
   }
 
-  // ZIP code
+  // ZIP codes remain strings to preserve leading zeros.
   if (zipcode !== undefined && zipcode !== null) {
     conditions.push("L_Zip = ?");
     values.push(zipcode.trim());
   }
 
-  // Price range
+  // Explicit null checks preserve zero as a valid numeric
+  // filter instead of incorrectly treating it as missing.
   if (minPrice !== undefined && minPrice !== null) {
     conditions.push("L_SystemPrice >= ?");
     values.push(minPrice);
@@ -53,7 +58,8 @@ async function searchProperties(filters = {}) {
     values.push(maxPrice);
   }
 
-  // Bedrooms
+  // Natural language requests interpret a bedroom count as
+  // a minimum, whereas traditional filters use exact matching.
   if (beds !== undefined && beds !== null) {
     const operator = matchMinimumBedsAndBaths ? ">=" : "=";
 
@@ -61,7 +67,8 @@ async function searchProperties(filters = {}) {
     values.push(beds);
   }
 
-  // Bathrooms
+  // The operator is selected internally, never supplied
+  // directly by the user.
   if (baths !== undefined && baths !== null) {
     const operator = matchMinimumBedsAndBaths ? ">=" : "=";
 
@@ -69,7 +76,8 @@ async function searchProperties(filters = {}) {
     values.push(baths);
   }
 
-  // Year built
+  // Construction-year filters support natural language
+  // requests such as properties built after a given year.
   if (minYearBuilt !== undefined && minYearBuilt !== null) {
     conditions.push("YearBuilt >= ?");
     values.push(minYearBuilt);
@@ -80,12 +88,15 @@ async function searchProperties(filters = {}) {
     values.push(maxYearBuilt);
   }
 
+  // Combine active filters with AND so each returned property
+  // satisfies every requested condition.
   const whereClause =
     conditions.length > 0
       ? `WHERE ${conditions.join(" AND ")}`
       : "";
 
-  // Get the total number of matching properties.
+  // Count matching records before applying pagination so the
+  // frontend can calculate the total number of available pages.
   const [countRows] = await pool.query(
     `
     SELECT COUNT(*) AS total
@@ -95,7 +106,10 @@ async function searchProperties(filters = {}) {
     values
   );
 
-  // Fetch the current page.
+  // Reuse the same WHERE clause and filter parameters so the
+  // total count remains consistent with the search results.
+  // A deterministic listing order also makes pagination stable
+  // when the underlying dataset remains unchanged.
   const [properties] = await pool.query(
     `
     SELECT *
