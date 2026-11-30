@@ -6,15 +6,17 @@ function Pagination({
   totalPages,
   onPageChange,
 }) {
-  // Hide pagination when there is only one page.
+  // Pagination adds no value when there are zero or one pages.
   if (totalPages <= 1) {
     return null;
   }
 
-  // Always include the first and last pages.
+  // A Set guarantees unique page numbers even when the current
+  // page or its neighbors overlap the first or last page.
   const pageSet = new Set([1, totalPages]);
 
-  // Include the current page and its neighbors.
+  // Keep the current page and its immediate neighbors visible.
+  // Clamp the range to avoid generating invalid page numbers.
   for (
     let page = Math.max(1, currentPage - 1);
     page <= Math.min(totalPages, currentPage + 1);
@@ -23,10 +25,10 @@ function Pagination({
     pageSet.add(page);
   }
 
-  // Sort page numbers in ascending order.
+  // Numeric sorting ensures page buttons appear in ascending
+  // order rather than JavaScript's default string order.
   const sortedPages = [...pageSet].sort((a, b) => a - b);
 
-  // Insert ellipses or missing page numbers.
   const pages = [];
 
   sortedPages.forEach((page, index) => {
@@ -34,9 +36,13 @@ function Pagination({
       const previous = sortedPages[index - 1];
       const gap = page - previous;
 
+      // A gap of two means exactly one page is missing,
+      // so displaying that page is more useful than an ellipsis.
       if (gap === 2) {
         pages.push(previous + 1);
       } else if (gap > 2) {
+        // Larger gaps are collapsed to keep the navigation
+        // compact regardless of the number of search results.
         pages.push("...");
       }
     }
